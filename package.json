@@ -1,0 +1,16 @@
+{
+  "name": "fsj-workflow",
+  "version": "1.0.0",
+  "description": "FSJ Pipedrive sync automation — contacts, tagging, call tracking, auto-email",
+  "type": "module",
+  "scripts": {
+    "sync": "node index.js",
+    "sync:cron": "node index.js --cron"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "googleapis": "^144.0.0",
+    "node-cron": "^3.0.3",
+    "resend": "^4.1.2"
+  }
+}
