@@ -137,6 +137,8 @@ function detectColumns(headerRow) {
     DATE: ['date'],
     NOTES: ['notes', 'notes '],
     SENT_EMAIL: ['sent email'],
+    EMAIL_STEP: ['email step'],
+    FIRST_EMAIL_DATE: ['first email date'],
     PIPEDRIVE_ID: ['pipedrive id'],
     TITLE: ['title', 'title '],
     ADDRESS: ['address', 'company address'],
@@ -194,16 +196,19 @@ async function readSheetSource(sheets, source) {
   const headerRow = rows[0];
   const cols = detectColumns(headerRow);
 
-  // If no Pipedrive ID column found, we'll add one
-  if (cols.PIPEDRIVE_ID === undefined) {
-    // Find the first empty column after the last used header
-    const lastCol = headerRow.length;
-    cols.PIPEDRIVE_ID = lastCol;
-  }
-
-  // If no Sent Email column found, add one after Pipedrive ID
+  // Auto-assign missing tracking columns at end of header
+  let nextCol = headerRow.length;
   if (cols.SENT_EMAIL === undefined) {
-    cols.SENT_EMAIL = cols.PIPEDRIVE_ID + 1;
+    cols.SENT_EMAIL = nextCol++;
+  }
+  if (cols.EMAIL_STEP === undefined) {
+    cols.EMAIL_STEP = nextCol++;
+  }
+  if (cols.FIRST_EMAIL_DATE === undefined) {
+    cols.FIRST_EMAIL_DATE = nextCol++;
+  }
+  if (cols.PIPEDRIVE_ID === undefined) {
+    cols.PIPEDRIVE_ID = nextCol++;
   }
 
   const contacts = [];
@@ -228,6 +233,8 @@ async function readSheetSource(sheets, source) {
       date: cell(row, cols.DATE),
       notes: cell(row, cols.NOTES),
       sentEmail: cell(row, cols.SENT_EMAIL),
+      emailStep: cell(row, cols.EMAIL_STEP),
+      firstEmailDate: cell(row, cols.FIRST_EMAIL_DATE),
       pipedriveId: cell(row, cols.PIPEDRIVE_ID),
       // Source metadata for write-back
       _sheetId: id,
@@ -390,6 +397,280 @@ Tel: (614) 806-0233 | (408) 668-1353`;
   return true;
 }
 
+// ── Follow-up email sequence ────────────────────────────
+
+const FOLLOW_UP_SCHEDULE = [
+  { step: 2, daysAfter: 7, label: '1-week follow-up' },
+  { step: 3, daysAfter: 21, label: '3-week follow-up' },
+  { step: 4, daysAfter: 30, label: '1-month follow-up' },
+];
+
+function getFollowUpTemplate(step, name) {
+  const signature = `<p>--<br><br>
+Customer Service Team<br>
+<strong>First Service Janitorial</strong><br><br>
+<em>Speed. Service. Professionalism</em><br>
+Tel: (614) 806-0233 | (408) 668-1353</p>`;
+
+  const textSignature = `--\n\nCustomer Service Team\nFirst Service Janitorial\n\nSpeed. Service. Professionalism\nTel: (614) 806-0233 | (408) 668-1353`;
+
+  if (step === 2) {
+    // 1-week follow-up — gentle check-in
+    return {
+      subject: 'Following up — First Service Janitorial',
+      html: `<p>Hi ${name},</p>
+
+<p>I wanted to follow up on my previous email. I understand things get busy, so I just wanted to make sure this didn't slip through the cracks.</p>
+
+<p>We'd love the opportunity to show you how First Service Janitorial can keep your facility spotless while saving you time and money. Our clients consistently tell us they wish they'd made the switch sooner.</p>
+
+<p><strong>Here's what makes us different:</strong></p>
+<ul>
+<li>Fully trained, insured, and background-checked teams</li>
+<li>Customized cleaning programs built around YOUR schedule</li>
+<li>Health-focused sanitization using industry best practices</li>
+</ul>
+
+<p>I'd love to set up a quick, no-obligation walkthrough of your facility to put together a custom proposal.</p>
+
+<p><a href="${CALENDLY_LINK}" style="display:inline-block;padding:12px 24px;background:#0066cc;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">SCHEDULE A FREE ASSESSMENT</a></p>
+
+<p>Looking forward to hearing from you!</p>
+
+${signature}`,
+      text: `Hi ${name},
+
+I wanted to follow up on my previous email. I understand things get busy, so I just wanted to make sure this didn't slip through the cracks.
+
+We'd love the opportunity to show you how First Service Janitorial can keep your facility spotless while saving you time and money. Our clients consistently tell us they wish they'd made the switch sooner.
+
+Here's what makes us different:
+- Fully trained, insured, and background-checked teams
+- Customized cleaning programs built around YOUR schedule
+- Health-focused sanitization using industry best practices
+
+I'd love to set up a quick, no-obligation walkthrough of your facility to put together a custom proposal.
+
+SCHEDULE A FREE ASSESSMENT: ${CALENDLY_LINK}
+
+Looking forward to hearing from you!
+
+${textSignature}`,
+    };
+  }
+
+  if (step === 3) {
+    // 3-week follow-up — social proof / value angle
+    return {
+      subject: 'A cleaner facility is just one call away — First Service Janitorial',
+      html: `<p>Hi ${name},</p>
+
+<p>I hope you're doing well! I'm reaching out one more time because I truly believe we can make a difference for your facility.</p>
+
+<p>We currently serve schools, medical offices, churches, gyms, restaurants, and office buildings across the area — and the feedback has been incredible. Our clients love that we handle everything so they can focus on what matters most: running their business.</p>
+
+<p><strong>A few quick wins we deliver:</strong></p>
+<ul>
+<li>Nightly, daily, or weekly cleaning — whatever fits your needs</li>
+<li>Specialized services: carpet cleaning, power washing, window cleaning, hard floor care</li>
+<li>Transparent pricing with no hidden fees</li>
+<li>Fast response times when you need us most</li>
+</ul>
+
+<p>Let's set up a 15-minute call or a quick walkthrough — totally free, no pressure.</p>
+
+<p><a href="${CALENDLY_LINK}" style="display:inline-block;padding:12px 24px;background:#0066cc;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">BOOK YOUR FREE WALKTHROUGH</a></p>
+
+<p>Thank you for your time — I hope to connect soon!</p>
+
+${signature}`,
+      text: `Hi ${name},
+
+I hope you're doing well! I'm reaching out one more time because I truly believe we can make a difference for your facility.
+
+We currently serve schools, medical offices, churches, gyms, restaurants, and office buildings across the area — and the feedback has been incredible. Our clients love that we handle everything so they can focus on what matters most: running their business.
+
+A few quick wins we deliver:
+- Nightly, daily, or weekly cleaning — whatever fits your needs
+- Specialized services: carpet cleaning, power washing, window cleaning, hard floor care
+- Transparent pricing with no hidden fees
+- Fast response times when you need us most
+
+Let's set up a 15-minute call or a quick walkthrough — totally free, no pressure.
+
+BOOK YOUR FREE WALKTHROUGH: ${CALENDLY_LINK}
+
+Thank you for your time — I hope to connect soon!
+
+${textSignature}`,
+    };
+  }
+
+  if (step === 4) {
+    // 1-month follow-up — final touch / urgency
+    return {
+      subject: 'Last follow-up — let us earn your business | First Service Janitorial',
+      html: `<p>Hi ${name},</p>
+
+<p>I don't want to be a bother, so this will be my last follow-up for now.</p>
+
+<p>If janitorial services aren't a priority right now, I completely understand. But if the timing is ever right, we'll be here — ready to deliver the same reliable, professional cleaning that dozens of businesses in your area already count on.</p>
+
+<p><strong>Quick reminder of what we offer:</strong></p>
+<ul>
+<li>Full-spectrum janitorial: offices, restrooms, kitchens, common areas</li>
+<li>Deep cleaning & specialty services: carpets, tile & grout, windows, power washing</li>
+<li>Flexible scheduling: nightly, daily, weekly, or monthly</li>
+<li>One-time cleans available too (move-in/out, post-construction, seasonal deep clean)</li>
+</ul>
+
+<p>If you'd like a free, no-obligation quote — just reply to this email or click below. We'll have an estimate to you within 24 hours of the walkthrough.</p>
+
+<p><a href="${CALENDLY_LINK}" style="display:inline-block;padding:12px 24px;background:#0066cc;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold;">GET YOUR FREE QUOTE</a></p>
+
+<p>Wishing you all the best — and a sparkling clean facility when you're ready!</p>
+
+${signature}`,
+      text: `Hi ${name},
+
+I don't want to be a bother, so this will be my last follow-up for now.
+
+If janitorial services aren't a priority right now, I completely understand. But if the timing is ever right, we'll be here — ready to deliver the same reliable, professional cleaning that dozens of businesses in your area already count on.
+
+Quick reminder of what we offer:
+- Full-spectrum janitorial: offices, restrooms, kitchens, common areas
+- Deep cleaning & specialty services: carpets, tile & grout, windows, power washing
+- Flexible scheduling: nightly, daily, weekly, or monthly
+- One-time cleans available too (move-in/out, post-construction, seasonal deep clean)
+
+If you'd like a free, no-obligation quote — just reply to this email or click below. We'll have an estimate to you within 24 hours of the walkthrough.
+
+GET YOUR FREE QUOTE: ${CALENDLY_LINK}
+
+Wishing you all the best — and a sparkling clean facility when you're ready!
+
+${textSignature}`,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Send a follow-up email for the given step.
+ */
+async function sendFollowUpEmail(contact, step) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey || !contact.email) return false;
+
+  const resend = new Resend(apiKey);
+  const name = contact.firstName || 'there';
+  const template = getFollowUpTemplate(step, name);
+  if (!template) return false;
+
+  // Attach brochure on step 3 (3-week follow-up)
+  let attachments = [];
+  if (step === 3) {
+    try {
+      const brochureContent = readFileSync(BROCHURE_PATH);
+      attachments = [{
+        filename: 'First-Service-Janitorial-Services.png',
+        content: brochureContent,
+      }];
+    } catch (err) {
+      // send without attachment
+    }
+  }
+
+  const { data, error } = await resend.emails.send({
+    from: FSJ_FROM,
+    to: [contact.email],
+    subject: template.subject,
+    html: template.html,
+    text: template.text,
+    attachments,
+  });
+
+  if (error) {
+    console.error(`  ❌ Follow-up step ${step} failed for ${contact.email}: ${JSON.stringify(error)}`);
+    return false;
+  }
+  console.log(`  📧 Follow-up #${step - 1} sent to ${contact.email}`);
+  return true;
+}
+
+/**
+ * Process follow-up emails for contacts who already received the initial email.
+ * Checks days elapsed since first email date and sends the next step if due.
+ */
+async function processFollowUps(sheets, allContacts) {
+  console.log('\n📬 Processing follow-up email sequence...');
+  const now = new Date();
+  let followUpsSent = 0;
+  const sheetUpdates = []; // { sheetId, range, values }
+
+  for (const contact of allContacts) {
+    // Only process contacts who have received at least the first email
+    if (contact.sentEmail !== 'Yes') continue;
+    if (!contact.firstEmailDate) continue;
+    if (!contact.email) continue;
+
+    const firstDate = new Date(contact.firstEmailDate);
+    if (isNaN(firstDate.getTime())) continue;
+
+    const daysSinceFirst = Math.floor((now - firstDate) / (1000 * 60 * 60 * 24));
+    const currentStep = parseInt(contact.emailStep, 10) || 1;
+
+    // Find the next step that's due
+    for (const { step, daysAfter, label } of FOLLOW_UP_SCHEDULE) {
+      if (currentStep >= step) continue; // already sent this step
+      if (daysSinceFirst < daysAfter) break; // not time yet
+
+      const sent = await sendFollowUpEmail(contact, step);
+      if (sent) {
+        followUpsSent++;
+        const cols = contact._cols;
+        const sheetId = contact._sheetId;
+        const sheetTab = contact._sheetTab;
+
+        sheetUpdates.push({
+          sheetId,
+          range: `'${sheetTab}'!${colLetter(cols.EMAIL_STEP)}${contact.rowIndex}`,
+          values: [[String(step)]],
+        });
+
+        console.log(`    → ${contact.firstName} ${contact.lastName}: ${label} (day ${daysSinceFirst})`);
+      }
+      break; // only send one step per sync run
+    }
+
+    await new Promise((r) => setTimeout(r, 200));
+  }
+
+  // Batch write step updates
+  if (sheetUpdates.length > 0) {
+    const grouped = {};
+    for (const u of sheetUpdates) {
+      if (!grouped[u.sheetId]) grouped[u.sheetId] = [];
+      grouped[u.sheetId].push({ range: u.range, values: u.values });
+    }
+    for (const [sheetId, data] of Object.entries(grouped)) {
+      await sheets.spreadsheets.values.batchUpdate({
+        spreadsheetId: sheetId,
+        requestBody: { valueInputOption: 'RAW', data },
+      });
+    }
+  }
+
+  if (followUpsSent > 0) {
+    console.log(`  ✅ Sent ${followUpsSent} follow-up emails`);
+  } else {
+    console.log('  ℹ️  No follow-ups due right now');
+  }
+
+  return followUpsSent;
+}
+
 // ── Call timestamp sync (Pipedrive → Sheet) ─────────────
 
 async function syncCallTimestamps(sheets, contacts) {
@@ -523,20 +804,26 @@ export async function syncSheetToPipedrive() {
       // If header check fails, still try to sync
     }
 
-    // Ensure "Sent Email" header exists
-    if (cols.SENT_EMAIL !== undefined) {
-      const seCol = colLetter(cols.SENT_EMAIL);
+    // Ensure tracking headers exist
+    const trackingHeaders = [
+      { col: cols.SENT_EMAIL, label: 'Sent Email' },
+      { col: cols.EMAIL_STEP, label: 'Email Step' },
+      { col: cols.FIRST_EMAIL_DATE, label: 'First Email Date' },
+    ];
+    for (const { col, label } of trackingHeaders) {
+      if (col === undefined) continue;
+      const letter = colLetter(col);
       try {
         const hdrRes = await sheets.spreadsheets.values.get({
           spreadsheetId: source.id,
-          range: `'${source.tab}'!${seCol}1`,
+          range: `'${source.tab}'!${letter}1`,
         });
-        if ((hdrRes.data.values?.[0]?.[0] || '') !== 'Sent Email') {
+        if ((hdrRes.data.values?.[0]?.[0] || '') !== label) {
           await sheets.spreadsheets.values.update({
             spreadsheetId: source.id,
-            range: `'${source.tab}'!${seCol}1`,
+            range: `'${source.tab}'!${letter}1`,
             valueInputOption: 'RAW',
-            requestBody: { values: [['Sent Email']] },
+            requestBody: { values: [[label]] },
           });
         }
       } catch (err) {
@@ -630,11 +917,24 @@ export async function syncSheetToPipedrive() {
           const sent = await sendAutoEmail(contact);
           if (sent) {
             emailsSent++;
-            emailSentUpdates.push({
-              sheetId: source.id,
-              range: `'${source.tab}'!${colLetter(cols.SENT_EMAIL)}${contact.rowIndex}`,
-              values: [['Yes']],
-            });
+            const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+            emailSentUpdates.push(
+              {
+                sheetId: source.id,
+                range: `'${source.tab}'!${colLetter(cols.SENT_EMAIL)}${contact.rowIndex}`,
+                values: [['Yes']],
+              },
+              {
+                sheetId: source.id,
+                range: `'${source.tab}'!${colLetter(cols.EMAIL_STEP)}${contact.rowIndex}`,
+                values: [['1']],
+              },
+              {
+                sheetId: source.id,
+                range: `'${source.tab}'!${colLetter(cols.FIRST_EMAIL_DATE)}${contact.rowIndex}`,
+                values: [[today]],
+              }
+            );
           }
         }
       } catch (err) {
@@ -667,9 +967,12 @@ export async function syncSheetToPipedrive() {
     console.log(`📧 Marked ${emailSentUpdates.length} contacts as "Sent Email: Yes"`);
   }
 
-  // 5. Sync call timestamps from Pipedrive → Sheet
+  // 5. Process follow-up email sequence
+  const followUpsSent = await processFollowUps(sheets, allContacts);
+
+  // 6. Sync call timestamps from Pipedrive → Sheet
   const callsUpdated = await syncCallTimestamps(sheets, allContacts);
 
-  console.log(`\n🎉 Sync complete — created: ${created}, updated: ${updated}, skipped: ${skipped}, emails sent: ${emailsSent}, call timestamps: ${callsUpdated}`);
-  return { created, updated, skipped, emailsSent, callsUpdated };
+  console.log(`\n🎉 Sync complete — created: ${created}, updated: ${updated}, skipped: ${skipped}, emails sent: ${emailsSent}, follow-ups: ${followUpsSent}, call timestamps: ${callsUpdated}`);
+  return { created, updated, skipped, emailsSent, followUpsSent, callsUpdated };
 }
